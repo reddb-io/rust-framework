@@ -190,11 +190,16 @@ impl<'m> Migrator<'m> {
             return Ok(());
         }
 
+        let reddb = self.connection.driver() == crate::db::Driver::RedDb;
         self.connection
             .schema()
             .create("migrations", |table| {
-                table.increments("id");
-                table.string("migration");
+                if reddb {
+                    table.string("migration").primary();
+                } else {
+                    table.increments("id");
+                    table.string("migration");
+                }
                 table.integer("batch");
             })
             .await

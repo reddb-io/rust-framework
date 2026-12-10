@@ -20,6 +20,8 @@ doc = false
 database = ["dep:async-stream", "dep:fake", "dep:regex", "dep:tempfile", "laravel_core/database"]
 database-mysql = ["database", "dep:mysql_async", "laravel_core/database-mysql"]
 database-postgres = ["database", "dep:bytes", "dep:rustls", "dep:rustls-native-certs", "dep:tokio-postgres", "dep:tokio-postgres-rustls", "dep:tokio-rustls", "dep:webpki-roots", "laravel_core/database-postgres"]
+database-reddb = ["database", "dep:reddb-io-client", "dep:reddb-io-wire", "dep:reddb-io-types", "dep:rustls", "dep:tokio-tungstenite", "dep:webpki-roots"]
+database-reddb-embedded = ["database-reddb", "reddb-io-client/embedded", "dep:reddb-io-server"]
 database-sqlite = ["database", "dep:rusqlite", "laravel_core/database-sqlite"]
 inertia = ["dep:inertia-laravel-rust", "laravel_core/inertia"]
 
@@ -42,6 +44,11 @@ jiff.workspace = true
 mysql_async = { workspace = true, optional = true }
 percent-encoding.workspace = true
 regex = { workspace = true, optional = true }
+reddb-io-client = { version = "=1.52.0", default-features = false, features = ["grpc", "http", "redwire-tls"], optional = true }
+# Keep the published RedDB wire crates on the same release.
+reddb-io-types = { version = "=1.52.0", optional = true }
+reddb-io-wire = { version = "=1.52.0", optional = true }
+reddb-io-server = { version = "=1.52.0", optional = true }
 rusqlite = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 rustls-native-certs = { workspace = true, optional = true }
@@ -54,6 +61,7 @@ tokio.workspace = true
 tokio-postgres = { workspace = true, optional = true }
 tokio-postgres-rustls = { workspace = true, optional = true }
 tokio-rustls = { workspace = true, optional = true }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"], optional = true }
 tracing.workspace = true
 url.workspace = true
 ulid.workspace = true

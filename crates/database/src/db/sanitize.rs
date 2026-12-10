@@ -8,6 +8,7 @@ use super::Driver;
 /// the span leaves the text out rather than export a literal.
 pub(super) fn sanitize(sql: &str, driver: Driver) -> Option<String> {
     let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
+    let backslash_quotes = mysql || driver == Driver::RedDb;
     let bytes = sql.as_bytes();
     let mut out = String::with_capacity(sql.len());
     let mut i = 0;
@@ -17,11 +18,11 @@ pub(super) fn sanitize(sql: &str, driver: Driver) -> Option<String> {
         let follows_word = i > 0 && is_word(bytes[i - 1]);
         match byte {
             b'\'' => {
-                i = string_end(bytes, i, b'\'', mysql)?;
+                i = string_end(bytes, i, b'\'', backslash_quotes)?;
                 out.push('?');
             }
             // MySQL quotes strings with double quotes too; elsewhere they quote identifiers...
-            b'"' if mysql => {
+            b'"' if backslash_quotes => {
                 i = string_end(bytes, i, b'"', true)?;
                 out.push('?');
             }
@@ -34,7 +35,7 @@ pub(super) fn sanitize(sql: &str, driver: Driver) -> Option<String> {
             b'x' | b'X' | b'b' | b'B' | b'e' | b'E' | b'n' | b'N'
                 if !follows_word && bytes.get(i + 1) == Some(&b'\'') =>
             {
-                let backslashes = mysql || matches!(byte, b'e' | b'E');
+                let backslashes = backslash_quotes || matches!(byte, b'e' | b'E');
                 i = string_end(bytes, i + 1, b'\'', backslashes)?;
                 out.push('?');
             }

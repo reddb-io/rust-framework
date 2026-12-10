@@ -78,6 +78,11 @@ name = "testing_attribute"
 path = "tests/testing_attribute.rs"
 
 [[test]]
+name = "database_reddb"
+path = "tests/database_reddb.rs"
+required-features = ["database-reddb"]
+
+[[test]]
 name = "feature_names"
 path = "tests/feature_names.rs"
 
@@ -95,6 +100,10 @@ database = ["dep:fake", "dep:laravel-rust-model-macros", "laravel_core/database"
 database-sqlite = ["database", "laravel_core/database-sqlite", "laravel_database/database-sqlite", "laravel_cache/database-sqlite", "laravel_http/database-sqlite", "laravel_queue/database-sqlite", "laravel_events/database-sqlite", "laravel_notifications/database-sqlite", "laravel_workflow/database-sqlite", "laravel_schedule/database-sqlite", "laravel_feature/database-sqlite", "laravel_search?/database-sqlite"]
 ## PostgreSQL database connections.
 database-postgres = ["database", "laravel_core/database-postgres", "laravel_database/database-postgres", "laravel_cache/database-postgres", "laravel_http/database-postgres", "laravel_queue/database-postgres", "laravel_events/database-postgres", "laravel_notifications/database-postgres", "laravel_workflow/database-postgres", "laravel_schedule/database-postgres", "laravel_feature/database-postgres", "laravel_search?/database-postgres"]
+## Native RedDB connections.
+database-reddb = ["database", "laravel_database/database-reddb"]
+## Run RedDB inside the application for memory, temporary and file databases.
+database-reddb-embedded = ["database-reddb", "laravel_database/database-reddb-embedded"]
 ## MySQL and MariaDB database connections.
 database-mysql = ["database", "laravel_core/database-mysql", "laravel_database/database-mysql", "laravel_cache/database-mysql", "laravel_http/database-mysql", "laravel_queue/database-mysql", "laravel_events/database-mysql", "laravel_notifications/database-mysql", "laravel_workflow/database-mysql", "laravel_schedule/database-mysql", "laravel_feature/database-mysql", "laravel_search?/database-mysql"]
 ## Named, lazy Redis connections: `laravel::redis`, and the `redis` cache store, session driver and queue driver.

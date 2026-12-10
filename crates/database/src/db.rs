@@ -83,6 +83,9 @@ pub use self::transaction::Transaction;
 pub use self::value::{EncodedJson, Nullable, Value};
 pub use crate::__db_values as values;
 pub use laravel_rust_database_macros::{Embed, FromRow, Json, migrations, query, raw, seeder};
+/// RedDB's Rust SDK for native document, KV, queue, graph and vector operations.
+#[cfg(feature = "database-reddb")]
+pub use reddb_client as reddb;
 #[doc(hidden)]
 pub use serde::Serialize as __Serialize;
 #[doc(hidden)]
@@ -103,6 +106,8 @@ pub enum Driver {
     MariaDb,
     /// SQLite.
     Sqlite,
+    /// Native RedDB.
+    RedDb,
 }
 
 impl Driver {
@@ -112,6 +117,7 @@ impl Driver {
             Self::MySql => "MySQL",
             Self::MariaDb => "MariaDB",
             Self::Sqlite => "SQLite",
+            Self::RedDb => "RedDB",
         }
     }
 

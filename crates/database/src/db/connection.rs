@@ -319,6 +319,7 @@ impl Connection {
     pub async fn server_version(&self) -> Result<String> {
         let sql = match self.driver() {
             Driver::Sqlite => "SELECT sqlite_version()",
+            Driver::RedDb => return Err(crate::error::fail("RedDB does not expose a server version through SQL")),
             Driver::Postgres | Driver::MySql | Driver::MariaDb => "SELECT version()",
         };
         self.query(sql)

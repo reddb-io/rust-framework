@@ -82,7 +82,7 @@ pub(crate) struct Pool {
     ping_timeout: Duration,
     test_pinned: bool,
     pg_checkout_savepoint: bool,
-    sqlite_in_memory: bool,
+    preserve_local_connection: bool,
     permits: Arc<Semaphore>,
     state: Mutex<PoolState>,
     drained: Notify,
@@ -100,10 +100,17 @@ impl Pool {
     ) -> Arc<Self> {
         let pg_checkout_savepoint = test_pinned && options.driver() == Driver::Postgres;
         #[cfg(feature = "database-sqlite")]
-        let sqlite_in_memory =
+        let preserve_local_connection =
             matches!(&options, DriverOptions::Sqlite(sqlite) if sqlite.in_memory && !sqlite.shared_cache);
         #[cfg(not(feature = "database-sqlite"))]
-        let sqlite_in_memory = false;
+        let preserve_local_connection = false;
+        let embedded_reddb = options.is_embedded_reddb();
+        let preserve_local_connection = preserve_local_connection || embedded_reddb;
+        let (max_connections, idle_timeout, max_lifetime) = if embedded_reddb {
+            (1, None, None)
+        } else {
+            (max_connections, idle_timeout, max_lifetime)
+        };
         let pool = Arc::new(Self {
             options,
             init_sql,
@@ -114,7 +121,7 @@ impl Pool {
             ping_timeout: PING_TIMEOUT,
             test_pinned,
             pg_checkout_savepoint,
-            sqlite_in_memory,
+            preserve_local_connection,
             permits: Arc::new(Semaphore::new(max_connections as usize)),
             state: Mutex::new(PoolState {
                 idle: Vec::new(),
@@ -298,7 +305,7 @@ impl Pool {
                 let _ = entry.conn.execute_simple(CHECKOUT_SAVEPOINT).await;
             } else if let Some(depth) = entry.pending_rollback_to {
                 if depth == 0 {
-                    // Roll back in place so closing doesn't destroy a private in-memory SQLite database.
+                    // Roll back in place to preserve the local database.
                     let _ = entry.conn.execute_simple("ROLLBACK").await;
                 } else {
                     let sql = super::transaction::rollback_savepoint_sql(depth);
@@ -459,10 +466,10 @@ impl Lease {
         self.close_on_drop = true;
     }
 
-    /// Discard the connection on drop to roll back an abandoned root transaction, except on private
-    /// in-memory SQLite where closing would destroy the database (there, queue a `ROLLBACK` instead).
+    /// Discard the connection on drop to roll back an abandoned root transaction, except on a
+    /// local database that needs to keep its connection (there, queue a `ROLLBACK` instead).
     pub(crate) fn rollback_root_on_drop(&mut self) {
-        if self.pool.sqlite_in_memory {
+        if self.pool.preserve_local_connection {
             self.set_pending_rollback(0);
         } else {
             self.close_on_drop();
@@ -516,7 +523,7 @@ impl Drop for Lease {
             let reusable = !state.closed
                 && !self.close_on_drop
                 && !conn.is_closed()
-                && (is_clean || self.pool.test_pinned || self.pool.sqlite_in_memory);
+                && (is_clean || self.pool.test_pinned || self.pool.preserve_local_connection);
 
             if reusable {
                 state.idle.push(IdleConn {
@@ -822,6 +829,11 @@ fn lazy_pools(entry: &Entry, endpoint: Option<&Endpoint>, mode: &Mode) -> Result
         .into_iter()
         .map(|(source, host)| {
             let options = DriverOptions::resolve(&source, &entry.base_path, host)?;
+            if options.is_embedded_reddb() && (config.read.is_some() || config.write.is_some()) {
+                return Err(crate::error::fail(
+                    "embedded RedDB cannot use separate read or write endpoints",
+                ));
+            }
             if !DriverOptions::same_backend(options.driver(), expected) {
                 return Err(crate::error::fail(format!(
                     "database endpoint for `{}` doesn't use {}",
