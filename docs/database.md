@@ -65,6 +65,8 @@ laravel-rust = { version = "0.1", features = ["database-postgres", "database-sql
 | `database-postgres` | PostgreSQL |
 | `database-mysql` | MySQL and MariaDB |
 | `database-sqlite` | SQLite |
+| `database-reddb` | [Native RedDB](reddb.md) |
+| `database-reddb-embedded` | [In-process RedDB](reddb.md) |
 
 Without a driver feature, the `laravel::db` module doesn't exist, and the database session, cache, and queue drivers can't run.
 

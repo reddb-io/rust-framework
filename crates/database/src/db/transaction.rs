@@ -897,7 +897,7 @@ async fn fk_enabled(conn: &mut DriverConn, driver: Driver) -> Result<bool> {
     let sql = match driver {
         Driver::Sqlite => "PRAGMA foreign_keys",
         Driver::MySql | Driver::MariaDb => "SELECT CAST(@@foreign_key_checks AS SIGNED)",
-        Driver::Postgres => return Ok(false),
+        Driver::Postgres | Driver::RedDb => return Ok(false),
     };
     let row = conn
         .query_one(sql, &[], 6, false, false)
@@ -914,7 +914,7 @@ async fn fk_set(conn: &mut DriverConn, driver: Driver, enabled: bool) -> Result<
         (Driver::Sqlite, false) => "PRAGMA foreign_keys = OFF",
         (Driver::MySql | Driver::MariaDb, true) => "SET foreign_key_checks = 1",
         (Driver::MySql | Driver::MariaDb, false) => "SET foreign_key_checks = 0",
-        (Driver::Postgres, _) => return Ok(()),
+        (Driver::Postgres | Driver::RedDb, _) => return Ok(()),
     };
     conn.execute_simple(sql).await?;
     Ok(())

@@ -6,6 +6,8 @@ pub(crate) mod mysql;
 pub(crate) mod options;
 #[cfg(feature = "database-postgres")]
 pub(crate) mod postgres;
+#[cfg(feature = "database-reddb")]
+pub(crate) mod reddb;
 #[cfg(feature = "database-sqlite")]
 pub(crate) mod sqlite;
 #[cfg(feature = "database-postgres")]
@@ -276,6 +278,8 @@ pub(crate) enum DriverRow {
     MySql(mysql::MySqlRow),
     #[cfg(feature = "database-sqlite")]
     Sqlite(sqlite::SqliteRow),
+    #[cfg(feature = "database-reddb")]
+    RedDb(reddb::RedDbRow),
 }
 
 /// A live physical connection to one enabled backend.
@@ -286,6 +290,8 @@ pub(crate) enum DriverConn {
     MySql(mysql::MySqlConn),
     #[cfg(feature = "database-sqlite")]
     Sqlite(sqlite::SqliteConn),
+    #[cfg(feature = "database-reddb")]
+    RedDb(reddb::RedDbConn),
 }
 
 impl DriverConn {
@@ -311,6 +317,8 @@ impl DriverConn {
                 DriverOptions::Sqlite(options) => {
                     sqlite::SqliteConn::connect(options, deadline).await.map(Self::Sqlite)
                 }
+                #[cfg(feature = "database-reddb")]
+                DriverOptions::RedDb(options) => reddb::RedDbConn::connect(options, deadline).await.map(Self::RedDb),
             }
         })
     }
@@ -323,6 +331,8 @@ impl DriverConn {
             Self::MySql(conn) => conn.is_closed(),
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(conn) => conn.is_closed(),
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(conn) => conn.is_closed(),
         }
     }
 
@@ -335,6 +345,8 @@ impl DriverConn {
                 Self::MySql(conn) => conn.ping().await,
                 #[cfg(feature = "database-sqlite")]
                 Self::Sqlite(conn) => conn.ping().await,
+                #[cfg(feature = "database-reddb")]
+                Self::RedDb(conn) => conn.ping().await,
             }
         })
     }
@@ -348,6 +360,8 @@ impl DriverConn {
                 Self::MySql(conn) => conn.close().await,
                 #[cfg(feature = "database-sqlite")]
                 Self::Sqlite(conn) => conn.close().await,
+                #[cfg(feature = "database-reddb")]
+                Self::RedDb(conn) => conn.close().await,
             }
         })
     }
@@ -361,6 +375,8 @@ impl DriverConn {
                 Self::MySql(conn) => conn.execute_simple(sql).await,
                 #[cfg(feature = "database-sqlite")]
                 Self::Sqlite(conn) => conn.execute_simple(sql).await,
+                #[cfg(feature = "database-reddb")]
+                Self::RedDb(conn) => conn.execute(sql, &[]).await,
             }
         })
     }
@@ -373,7 +389,7 @@ impl DriverConn {
         persistent: bool,
         in_transaction: bool,
     ) -> Result<Vec<DriverRow>, DatabaseError> {
-        let _ = in_transaction;
+        let _ = (time_precision, persistent, in_transaction);
         match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(conn) => conn
@@ -390,6 +406,11 @@ impl DriverConn {
                 .query_all(sql, params, time_precision, persistent)
                 .await
                 .map(|rows| rows.into_iter().map(DriverRow::Sqlite).collect()),
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(conn) => conn
+                .query(sql, params)
+                .await
+                .map(|result| result.rows.into_iter().map(DriverRow::RedDb).collect()),
         }
     }
 
@@ -401,7 +422,7 @@ impl DriverConn {
         persistent: bool,
         in_transaction: bool,
     ) -> Result<Option<DriverRow>, DatabaseError> {
-        let _ = in_transaction;
+        let _ = (time_precision, persistent, in_transaction);
         match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(conn) => conn
@@ -418,6 +439,11 @@ impl DriverConn {
                 .query_one(sql, params, time_precision, persistent)
                 .await
                 .map(|row| row.map(DriverRow::Sqlite)),
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(conn) => conn
+                .query(sql, params)
+                .await
+                .map(|result| result.rows.into_iter().next().map(DriverRow::RedDb)),
         }
     }
 
@@ -429,7 +455,7 @@ impl DriverConn {
         persistent: bool,
         in_transaction: bool,
     ) -> Result<DriverResult, DatabaseError> {
-        let _ = in_transaction;
+        let _ = (time_precision, persistent, in_transaction);
         match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(conn) => {
@@ -440,6 +466,8 @@ impl DriverConn {
             Self::MySql(conn) => conn.execute(sql, params, time_precision, persistent).await,
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(conn) => conn.execute(sql, params, time_precision, persistent).await,
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(conn) => conn.execute(sql, params).await,
         }
     }
 
@@ -451,7 +479,7 @@ impl DriverConn {
         limit: usize,
         in_transaction: bool,
     ) -> Result<(Vec<DriverRow>, bool), DatabaseError> {
-        let _ = in_transaction;
+        let _ = (time_precision, in_transaction);
         match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(conn) => conn
@@ -468,6 +496,14 @@ impl DriverConn {
                 .returning(sql, params, time_precision, limit)
                 .await
                 .map(|(rows, modified)| (rows.into_iter().map(DriverRow::Sqlite).collect(), modified)),
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(conn) => conn.query(sql, params).await.map(|result| {
+                let modified = result.result.rows_affected > 0 || !result.rows.is_empty();
+                (
+                    result.rows.into_iter().take(limit).map(DriverRow::RedDb).collect(),
+                    modified,
+                )
+            }),
         }
     }
 
@@ -478,7 +514,7 @@ impl DriverConn {
         time_precision: u8,
         in_transaction: bool,
     ) -> Result<Vec<DriverResultSet>, DatabaseError> {
-        let _ = in_transaction;
+        let _ = (time_precision, in_transaction);
         match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(conn) => conn
@@ -501,10 +537,16 @@ impl DriverConn {
                     .map(|(rows, res)| (rows.into_iter().map(DriverRow::Sqlite).collect(), res))
                     .collect()
             }),
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(conn) => conn
+                .query(sql, params)
+                .await
+                .map(|result| vec![(result.rows.into_iter().map(DriverRow::RedDb).collect(), result.result)]),
         }
     }
 
     pub(crate) async fn column_names(&mut self, sql: &str) -> Result<Vec<String>, DatabaseError> {
+        let _ = sql;
         match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(conn) => conn.column_names(sql).await,
@@ -512,6 +554,10 @@ impl DriverConn {
             Self::MySql(conn) => conn.column_names(sql).await,
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(conn) => conn.column_names(sql).await,
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(_) => Err(DatabaseError::Protocol(
+                "RedDB does not expose prepared column metadata".into(),
+            )),
         }
     }
 
@@ -522,7 +568,7 @@ impl DriverConn {
         time_precision: u8,
         in_transaction: bool,
     ) -> Result<BoxStream<'a, Result<DriverRow, DatabaseError>>, DatabaseError> {
-        let _ = in_transaction;
+        let _ = (time_precision, in_transaction);
         match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(conn) => conn.query_stream(sql, params, time_precision, in_transaction).await,
@@ -530,6 +576,13 @@ impl DriverConn {
             Self::MySql(conn) => conn.query_stream(sql, params, time_precision).await,
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(conn) => conn.query_stream(sql, params, time_precision).await,
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(conn) => {
+                let rows = conn.query(sql, params).await?.rows;
+                Ok(Box::pin(futures_util::stream::iter(
+                    rows.into_iter().map(|row| Ok(DriverRow::RedDb(row))),
+                )))
+            }
         }
     }
 }

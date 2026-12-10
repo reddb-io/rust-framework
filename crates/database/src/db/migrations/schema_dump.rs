@@ -135,6 +135,7 @@ impl SchemaFile {
 pub async fn dump(connection: &Connection, path: &Path, migration_data: bool) -> Result<()> {
     let migration_data = migration_data && connection.schema().has_table("migrations").await?;
     let dumped = match connection.driver() {
+        Driver::RedDb => return Err(crate::error::fail("Laravel schema dumps are unavailable on RedDB")),
         #[cfg(feature = "database-postgres")]
         Driver::Postgres => {
             let client = Client::postgres(connection)?;
@@ -257,6 +258,7 @@ async fn dump_sqlite(connection: &Connection, migration_data: bool) -> Result<Ve
 /// dump fails.
 pub async fn load(connection: &Connection, dump: &SchemaFile) -> Result<()> {
     match connection.driver() {
+        Driver::RedDb => return Err(crate::error::fail("Laravel schema dumps are unavailable on RedDB")),
         #[cfg(feature = "database-postgres")]
         Driver::Postgres => {
             let client = Client::postgres(connection)?;
@@ -353,7 +355,7 @@ impl Client {
     fn postgres(connection: &Connection) -> Result<Self> {
         let options = match DriverOptions::resolve(&connection.writer_source(), Path::new(""), None)? {
             DriverOptions::Postgres(options) => options,
-            #[cfg(any(feature = "database-mysql", feature = "database-sqlite"))]
+            #[cfg(any(feature = "database-mysql", feature = "database-sqlite", feature = "database-reddb"))]
             _ => return Err(crate::error::fail("database connection doesn't use PostgreSQL")),
         };
         let host = match &options.socket {
@@ -390,7 +392,11 @@ impl Client {
     fn mysql(connection: &Connection) -> Result<Self> {
         let options = match DriverOptions::resolve(&connection.writer_source(), Path::new(""), None)? {
             DriverOptions::MySql { options, .. } => options,
-            #[cfg(any(feature = "database-postgres", feature = "database-sqlite"))]
+            #[cfg(any(
+                feature = "database-postgres",
+                feature = "database-sqlite",
+                feature = "database-reddb"
+            ))]
             _ => return Err(crate::error::fail("database connection doesn't use MySQL")),
         };
         let database = options
@@ -428,7 +434,11 @@ impl Client {
     fn sqlite(connection: &Connection) -> Result<Self> {
         let options = match DriverOptions::resolve(&connection.writer_source(), &connection.base_path(), None)? {
             DriverOptions::Sqlite(options) => options,
-            #[cfg(any(feature = "database-postgres", feature = "database-mysql"))]
+            #[cfg(any(
+                feature = "database-postgres",
+                feature = "database-mysql",
+                feature = "database-reddb"
+            ))]
             _ => return Err(crate::error::fail("database connection doesn't use SQLite")),
         };
         let mut client = Self::new(vec![options.filename.as_os_str().into()], Vec::new());

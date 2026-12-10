@@ -11,6 +11,7 @@ use crate::db::{AssertSqlSafe, Connection, Driver};
 pub async fn drop_all(connection: &Connection) -> Result<()> {
     match connection.driver() {
         Driver::Postgres => drop_postgres(connection).await,
+        Driver::RedDb => Err(crate::error::fail("migrate:fresh is unavailable on RedDB")),
         #[cfg(feature = "database-mysql")]
         Driver::MySql | Driver::MariaDb => drop_mysql(connection).await,
         #[cfg(feature = "database-sqlite")]
@@ -146,7 +147,7 @@ const POSTGRES_OBJECTS: &str = "\
 #[cfg(any(feature = "database-mysql", feature = "database-sqlite"))]
 async fn objects(connection: &Connection) -> Result<(Vec<String>, Vec<String>)> {
     let sql = match connection.driver() {
-        Driver::Postgres => unreachable!("PostgreSQL drops through `drop_postgres`"),
+        Driver::Postgres | Driver::RedDb => unreachable!("PostgreSQL drops through `drop_postgres`"),
         Driver::MySql | Driver::MariaDb => {
             "SELECT CONCAT('`', REPLACE(table_name, '`', '``'), '`') AS name, table_type = 'VIEW' AS is_view \
              FROM information_schema.tables WHERE table_schema = DATABASE() \

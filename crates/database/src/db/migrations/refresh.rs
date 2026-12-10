@@ -343,6 +343,8 @@ enum Database {
     MySql(MySqlOptions, bool, String),
     #[cfg(feature = "database-sqlite")]
     Sqlite(SqliteOptions, std::path::PathBuf),
+    #[cfg(feature = "database-reddb")]
+    RedDb(std::path::PathBuf),
 }
 
 impl Database {
@@ -358,6 +360,15 @@ impl Database {
             ))
         };
         match DriverOptions::resolve(source, &entry.base_path, None)? {
+            #[cfg(feature = "database-reddb")]
+            DriverOptions::RedDb(options) => {
+                options
+                    .file_path()
+                    .map(|path| Self::RedDb(path.to_owned()))
+                    .ok_or_else(|| {
+                        crate::error::fail("RedDB test databases require a local memory, temporary, or file URL")
+                    })
+            }
             #[cfg(feature = "database-postgres")]
             DriverOptions::Postgres(options) => {
                 let name = options.database.clone().ok_or_else(unnamed)?;
@@ -378,13 +389,15 @@ impl Database {
 
     /// The name of the slots' lock files, unique to the driver and the database's name or path.
     fn key(&self) -> String {
-        let identity = match self {
+        let identity: String = match self {
             #[cfg(feature = "database-postgres")]
             Self::Postgres(_, name) => format!("postgres:{name}"),
             #[cfg(feature = "database-mysql")]
             Self::MySql(_, _, name) => format!("mysql:{name}"),
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(_, path) => format!("sqlite:{}", path.display()),
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(path) => format!("reddb:{}", path.display()),
         };
         format!("{:016x}", fnv1a(identity.bytes()))
     }
@@ -405,6 +418,8 @@ impl Database {
             Self::MySql(_, _, name) => Some(name.len()),
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(..) => None,
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(..) => None,
         };
         let Some(room) = name.map(|name| 63_usize.saturating_sub(name + 1 + 4)) else {
             return prefix;
@@ -424,6 +439,12 @@ impl Database {
     /// `database_1.sqlite` for `database.sqlite`.
     fn slot(&self, suffix: &str) -> Source {
         match self {
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(path) => {
+                let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+                let file = path.with_file_name(format!("{stem}_{suffix}.rdb"));
+                Source::Url(format!("file://{}", file.display()))
+            }
             #[cfg(feature = "database-postgres")]
             Self::Postgres(options, name) => Source::Postgres(options.clone().database(format!("{name}_{suffix}"))),
             #[cfg(feature = "database-mysql")]
@@ -455,6 +476,11 @@ impl Database {
 
 /// Whether the connection is to an in-memory SQLite database, which each pool has its own of.
 fn is_in_memory(entry: &Entry) -> bool {
+    #[cfg(feature = "database-reddb")]
+    if let Ok(DriverOptions::RedDb(options)) = DriverOptions::resolve(&entry.config.source, &entry.base_path, None) {
+        return options.is_ephemeral();
+    }
+
     #[cfg(feature = "database-sqlite")]
     if let Ok(DriverOptions::Sqlite(options)) = DriverOptions::resolve(&entry.config.source, &entry.base_path, None) {
         return options.in_memory || options.filename == std::path::Path::new(":memory:");

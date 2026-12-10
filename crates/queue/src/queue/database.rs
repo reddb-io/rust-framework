@@ -153,6 +153,9 @@ impl Table {
         match connection.driver() {
             DatabaseDriver::Postgres | DatabaseDriver::Sqlite => self.reserve_returning(queue, now).await,
             DatabaseDriver::MySql | DatabaseDriver::MariaDb => self.reserve_locked(connection, queue, now).await,
+            DatabaseDriver::RedDb => Err(crate::error::fail(
+                "the Laravel database queue does not support RedDB; use the native RedDB queue API",
+            )),
         }
     }
 

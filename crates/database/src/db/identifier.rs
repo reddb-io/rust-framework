@@ -73,7 +73,7 @@ pub(crate) fn push_quoted(sql: &mut String, driver: Driver, name: &str) {
     // column would match nothing instead of failing. It never reads a backtick-quoted name that way...
     let quote = match driver {
         Driver::MySql | Driver::MariaDb | Driver::Sqlite => '`',
-        Driver::Postgres => '"',
+        Driver::Postgres | Driver::RedDb => '"',
     };
     sql.push(quote);
     for c in name.chars() {

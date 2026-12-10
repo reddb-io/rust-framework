@@ -45,7 +45,7 @@ pub(crate) fn plan(driver: Driver, operation: &Operation) -> Result<Vec<Step>> {
         Operation::Rename { from, to } => {
             let sql = match driver {
                 Driver::MySql | Driver::MariaDb => format!("rename table {} to {}", ddl.table(from), ddl.table(to)),
-                Driver::Postgres | Driver::Sqlite => {
+                Driver::RedDb | Driver::Postgres | Driver::Sqlite => {
                     format!("alter table {} rename to {}", ddl.table(from), ddl.quote(&to.name))
                 }
             };
@@ -61,6 +61,7 @@ pub(crate) fn plan(driver: Driver, operation: &Operation) -> Result<Vec<Step>> {
             }
         }
         Operation::VectorExtension => match driver {
+            Driver::RedDb => {}
             Driver::Postgres => ddl.sql("create extension if not exists vector".into()),
             Driver::MySql | Driver::MariaDb | Driver::Sqlite => {
                 return Err(crate::error::fail("the vector extension is a PostgreSQL extension"));
@@ -195,7 +196,7 @@ impl Ddl {
             if let Some(value) = column.starting_value {
                 let table = self.table(&blueprint.table);
                 match self.driver {
-                    Driver::Postgres => {
+                    Driver::RedDb | Driver::Postgres => {
                         let sequence = sequence(self.driver, &blueprint.table, &column.name);
                         self.sql(format!("alter sequence {sequence} restart with {value}"));
                     }
@@ -234,7 +235,7 @@ impl Ddl {
                 self.sql(sql);
             }
             Command::DropColumns(drop) => match self.driver {
-                Driver::Postgres | Driver::MySql | Driver::MariaDb => {
+                Driver::RedDb | Driver::Postgres | Driver::MySql | Driver::MariaDb => {
                     let keyword = if self.is_mysql() { "drop" } else { "drop column" };
                     let drops: Vec<String> = drop
                         .columns
@@ -259,7 +260,7 @@ impl Ddl {
                 self.sql(sql);
             }
             Command::DropPrimary => match self.driver {
-                Driver::Postgres => {
+                Driver::RedDb | Driver::Postgres => {
                     let name = self.quote(&format!("{}_pkey", blueprint.table.name));
                     self.sql(format!("alter table {table} drop constraint {name}"));
                 }
@@ -274,7 +275,7 @@ impl Ddl {
                     (Driver::MySql | Driver::MariaDb, _) => {
                         format!("alter table {table} drop index {}", self.quote(name))
                     }
-                    (Driver::Postgres | Driver::Sqlite, _) => {
+                    (Driver::RedDb | Driver::Postgres | Driver::Sqlite, _) => {
                         format!("drop index {}", self.index_in_schema(&blueprint.table, name))
                     }
                 };
@@ -282,7 +283,9 @@ impl Ddl {
             }
             Command::DropForeign(name) => {
                 let sql = match self.driver {
-                    Driver::Postgres => format!("alter table {table} drop constraint {}", self.quote(name)),
+                    Driver::RedDb | Driver::Postgres => {
+                        format!("alter table {table} drop constraint {}", self.quote(name))
+                    }
                     Driver::MySql | Driver::MariaDb => {
                         format!("alter table {table} drop foreign key {}", self.quote(name))
                     }
@@ -293,7 +296,7 @@ impl Ddl {
             Command::DropCheck(name) => {
                 let sql = match self.driver {
                     Driver::MySql => format!("alter table {table} drop check {}", self.quote(name)),
-                    Driver::Postgres | Driver::MariaDb => {
+                    Driver::RedDb | Driver::Postgres | Driver::MariaDb => {
                         format!("alter table {table} drop constraint {}", self.quote(name))
                     }
                     Driver::Sqlite => unreachable!("SQLite rebuilds the table to drop a check"),
@@ -301,7 +304,7 @@ impl Ddl {
                 self.sql(sql);
             }
             Command::RenameIndex { from, to } => match self.driver {
-                Driver::Postgres => {
+                Driver::RedDb | Driver::Postgres => {
                     let sql = format!(
                         "alter index {} rename to {}",
                         self.index_in_schema(&blueprint.table, from),
@@ -380,7 +383,7 @@ impl Ddl {
                 self.push_algorithm(&mut sql, column.instant, column.lock);
                 self.sql(sql);
             }
-            Driver::Postgres => {
+            Driver::RedDb | Driver::Postgres => {
                 if matches!(column.value, Some(ColumnValue::Stored(_) | ColumnValue::Virtual(_))) {
                     return Err(crate::error::fail(format!(
                         "PostgreSQL can't change column `{}` into a generated column",
@@ -448,7 +451,7 @@ impl Ddl {
 
     fn add_primary(&mut self, blueprint: &Blueprint, columns: &[String]) {
         match self.driver {
-            Driver::Postgres | Driver::MySql | Driver::MariaDb => {
+            Driver::RedDb | Driver::Postgres | Driver::MySql | Driver::MariaDb => {
                 let sql = format!(
                     "alter table {} add primary key ({})",
                     self.table(&blueprint.table),
@@ -503,6 +506,11 @@ impl Ddl {
         };
         let mut sql = match (self.driver, index.kind) {
             (_, IndexKind::Primary) => unreachable!("primary keys aren't indexes here"),
+            (Driver::RedDb, IndexKind::Unique | IndexKind::Index) => {
+                let unique = if index.kind == IndexKind::Unique { "unique " } else { "" };
+                format!("create {unique}index {quoted} on {table} ({columns})")
+            }
+            (Driver::RedDb, _) => return Err(crate::error::fail("use native RedDB DDL for this index type")),
             (Driver::Postgres, IndexKind::Unique) if index.online => {
                 self.sql(format!(
                     "create unique index concurrently {quoted} on {table} ({columns})"
@@ -616,7 +624,7 @@ impl Ddl {
     fn table_comment(&mut self, blueprint: &Blueprint, comment: &str) -> Result<()> {
         let table = self.table(&blueprint.table);
         match self.driver {
-            Driver::Postgres => {
+            Driver::RedDb | Driver::Postgres => {
                 let sql = format!("comment on table {table} is {}", self.text(comment)?);
                 self.sql(sql);
             }
@@ -652,11 +660,11 @@ impl Ddl {
         let mut sql = format!("{} {}", self.quote(&column.name), self.column_type(column)?);
 
         match self.driver {
-            Driver::Postgres => {
+            Driver::RedDb | Driver::Postgres => {
                 if let Some(collation) = &column.collation {
                     let _ = write!(sql, " collate {}", self.quote(collation));
                 }
-                if !generated {
+                if !generated && (self.driver != Driver::RedDb || !column.nullable) {
                     sql.push_str(if column.nullable { " null" } else { " not null" });
                 }
                 self.push_value(&mut sql, column)?;
@@ -774,6 +782,30 @@ impl Ddl {
             ))
         };
         let sql = match self.driver {
+            Driver::RedDb => match &column.kind {
+                Type::Integer {
+                    auto_increment: true, ..
+                } => {
+                    return Err(crate::error::fail(
+                        "RedDB requires an explicit key or its native rid; use a non-incrementing column",
+                    ));
+                }
+                Type::Integer { size, .. } => postgres_integer(*size).into(),
+                Type::Char(_) | Type::String(_) | Type::Text(_) | Type::Ulid => "text".into(),
+                Type::Boolean => "boolean".into(),
+                Type::Float(_) | Type::Double => "double".into(),
+                Type::Decimal { total, places } => format!("decimal({total}, {places})"),
+                Type::Json | Type::Jsonb => "json".into(),
+                Type::Date => "date".into(),
+                Type::DateTime { .. } | Type::Timestamp { .. } => "timestamp".into(),
+                Type::Time { time_zone: false, .. } => "time".into(),
+                Type::Year => "integer".into(),
+                Type::Binary { .. } => "blob".into(),
+                Type::Uuid => "uuid".into(),
+                Type::IpAddress | Type::MacAddress => "text".into(),
+                Type::Vector(dimensions) => format!("vector({dimensions})"),
+                _ => return Err(unsupported("RedDB")),
+            },
             Driver::Postgres => match &column.kind {
                 Type::Char(length) => format!("char({length})"),
                 Type::String(length) => format!("varchar({length})"),
@@ -925,7 +957,9 @@ impl Ddl {
                     "MySQL and MariaDB comments and enumeration values can't contain `\\` or NUL, as in `{text}`"
                 ))
             }),
-            Driver::Postgres | Driver::Sqlite => Ok(escape(self.driver, Literal::from(text))?.as_str().to_owned()),
+            Driver::RedDb | Driver::Postgres | Driver::Sqlite => {
+                Ok(escape(self.driver, Literal::from(text))?.as_str().to_owned())
+            }
         }
     }
 

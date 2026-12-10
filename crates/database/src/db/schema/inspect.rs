@@ -146,7 +146,19 @@ impl<'a> Schema<'a> {
         let mut on = self.on;
         Box::pin(async move {
             let driver = on.driver();
+            if driver == Driver::RedDb {
+                for row in on.query("SHOW TABLES".into()).at(location).select().await? {
+                    if !row.try_get::<bool>("internal")?
+                        && row.try_get::<String>("model")? == "table"
+                        && row.try_get::<String>("name")? == reddb_table_name(&table)
+                    {
+                        return Ok(true);
+                    }
+                }
+                return Ok(false);
+            }
             let query = match driver {
+                Driver::RedDb => unreachable!(),
                 Driver::Postgres => on
                     .query("select count(*) from pg_class where oid = to_regclass($1) and relkind in ('r', 'p')".into())
                     .bind(table.quoted(driver)),
@@ -305,6 +317,9 @@ impl<'a> Schema<'a> {
         Box::pin(async move {
             let driver = on.driver();
             let query = match driver {
+                Driver::RedDb => {
+                    return Err(crate::error::fail("foreign key inspection is unavailable on RedDB").at(location));
+                }
                 Driver::Postgres => on
                     .query(
                         "select c.conname as name, string_agg(la.attname, ',' order by k.ord) as columns, \
@@ -434,6 +449,7 @@ impl<'a> Schema<'a> {
         let mut on = self.on;
         Box::pin(async move {
             let sql = match on.driver() {
+                Driver::RedDb => "SHOW TABLES",
                 Driver::Postgres => {
                     "select c.relname as name, n.nspname as schema from pg_class c \
                      join pg_namespace n on n.oid = c.relnamespace \
@@ -452,6 +468,18 @@ impl<'a> Schema<'a> {
                 }
             };
             let rows = on.query(sql.into()).at(location).select().await?;
+            if on.driver() == Driver::RedDb {
+                let mut tables = Vec::new();
+                for row in &rows {
+                    if !row.try_get::<bool>("internal")? && row.try_get::<String>("model")? == "table" {
+                        tables.push(Table {
+                            name: row.try_get("name")?,
+                            schema: String::new(),
+                        });
+                    }
+                }
+                return Ok(tables);
+            }
             rows.iter()
                 .map(|row| {
                     Ok(Table {
@@ -486,7 +514,25 @@ impl<'a> Schema<'a> {
         let mut on = self.on;
         Box::pin(async move {
             let driver = on.driver();
+            if driver == Driver::RedDb {
+                let query = format!("DESCRIBE {}", quote(driver, &reddb_table_name(&table)));
+                let rows = on.query(query).at(location).select().await?;
+                return rows
+                    .iter()
+                    .map(|row| {
+                        Ok(Column {
+                            name: row.try_get("name")?,
+                            type_name: row.try_get("type")?,
+                            nullable: row.try_get("nullable")?,
+                            default: row.try_get("default")?,
+                            auto_increment: false,
+                            comment: None,
+                        })
+                    })
+                    .collect();
+            }
             let query = match driver {
+                Driver::RedDb => unreachable!(),
                 Driver::Postgres => on
                     .query(
                         "select a.attname as name, format_type(a.atttypid, a.atttypmod) as type_name, \
@@ -568,6 +614,7 @@ async fn indexes(
     location: &'static Location<'static>,
 ) -> Result<Vec<Index>> {
     let query = match driver {
+        Driver::RedDb => return Err(crate::error::fail("index inspection is unavailable on RedDB").at(location)),
         Driver::Postgres => on
             .query(
                 "select ic.relname as name, (select string_agg(a.attname, ',' order by k.position) \
@@ -650,6 +697,7 @@ fn column(driver: Driver, row: &Row) -> Result<Column> {
 /// database, or the SQLite `main` database.
 async fn views(on: &mut On<'_>, schema: Option<&str>, location: &'static Location<'static>) -> Result<Vec<View>> {
     let query = match on.driver() {
+        Driver::RedDb => return Err(crate::error::fail("view inspection is unavailable on RedDB").at(location)),
         Driver::Postgres => on
             .query(
                 "select viewname as name, schemaname as schema, definition from pg_views \
@@ -705,4 +753,11 @@ fn foreign_key(row: &Row) -> Result<ForeignKey> {
         on_update: action("on_update")?,
         on_delete: action("on_delete")?,
     })
+}
+
+fn reddb_table_name(table: &TableName) -> String {
+    match &table.schema {
+        Some(schema) => format!("{schema}.{}", table.name),
+        None => table.name.clone(),
+    }
 }
