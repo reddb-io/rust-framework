@@ -147,6 +147,8 @@ macro_rules! dispatch_row {
             DriverRow::MySql($inner) => $body,
             #[cfg(feature = "database-sqlite")]
             DriverRow::Sqlite($inner) => $body,
+            #[cfg(feature = "database-reddb")]
+            DriverRow::RedDb($inner) => $body,
         }
     };
 }
@@ -319,6 +321,8 @@ impl Decode for u64 {
         match &row.0 {
             #[cfg(feature = "database-mysql")]
             DriverRow::MySql(row) => row.decode_u64(index),
+            #[cfg(feature = "database-reddb")]
+            DriverRow::RedDb(row) => row.decode_u64(index),
             #[cfg(any(feature = "database-postgres", feature = "database-sqlite"))]
             _ => Ok(Self::try_from(i64::decode(row, index)?)?),
         }
@@ -348,7 +352,7 @@ impl Decode for IpAddr {
         match &row.0 {
             #[cfg(feature = "database-postgres")]
             DriverRow::Postgres(row) => row.decode_ip(index),
-            #[cfg(any(feature = "database-mysql", feature = "database-sqlite"))]
+            #[cfg(any(feature = "database-mysql", feature = "database-sqlite", feature = "database-reddb"))]
             _ => Ok(String::decode(row, index)?.parse()?),
         }
     }
@@ -391,6 +395,8 @@ impl Decode for crate::db::Vector {
             DriverRow::MySql(row) => Ok(row.decode_vector(index)?.into()),
             #[cfg(feature = "database-sqlite")]
             DriverRow::Sqlite(_) => Err(crate::error::fail("SQLite has no vector columns")),
+            #[cfg(feature = "database-reddb")]
+            DriverRow::RedDb(row) => Ok(row.decode_vector(index)?.into()),
         }
     }
 }

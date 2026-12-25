@@ -94,7 +94,7 @@ pub(crate) fn escape(driver: Driver, literal: Literal<'_>) -> Result<SqlStr> {
     let sql = match literal {
         Literal::Null => "NULL".into(),
         Literal::Boolean(value) => match driver {
-            Driver::Postgres => if value { "TRUE" } else { "FALSE" }.into(),
+            Driver::Postgres | Driver::RedDb => if value { "TRUE" } else { "FALSE" }.into(),
             Driver::MySql | Driver::MariaDb | Driver::Sqlite => if value { "1" } else { "0" }.into(),
         },
         // Parentheses keep a negative number after a minus, as in `10-(-5)`, from starting a comment...
@@ -114,6 +114,7 @@ pub(crate) fn escape(driver: Driver, literal: Literal<'_>) -> Result<SqlStr> {
                 // An introducer, unlike `CONVERT`, takes the collation of the column it's compared with...
                 Driver::MySql | Driver::MariaDb => format!("_utf8mb4 X'{}'", hex::encode(value.as_bytes())),
                 Driver::Postgres => format!("E'{}'", value.replace('\\', "\\\\").replace('\'', "''")),
+                Driver::RedDb => format!("'{}'", value.replace('\\', "\\\\").replace('\'', "''")),
                 Driver::Sqlite => format!("'{}'", value.replace('\'', "''")),
             }
         }
@@ -121,7 +122,7 @@ pub(crate) fn escape(driver: Driver, literal: Literal<'_>) -> Result<SqlStr> {
             let hex = hex::encode(value);
             match driver {
                 Driver::Postgres => format!("E'\\\\x{hex}'::pg_catalog.bytea"),
-                Driver::MySql | Driver::MariaDb | Driver::Sqlite => format!("X'{hex}'"),
+                Driver::MySql | Driver::MariaDb | Driver::Sqlite | Driver::RedDb => format!("X'{hex}'"),
             }
         }
     };

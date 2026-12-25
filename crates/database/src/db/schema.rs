@@ -251,6 +251,9 @@ impl<'a> Schema<'a> {
         };
         let joined = connection.joined(None)?.is_some();
         match connection.driver() {
+            Driver::RedDb => Err(crate::error::fail(
+                "disabling foreign key checks is unavailable on RedDB",
+            )),
             #[cfg(feature = "database-postgres")]
             Driver::Postgres if !joined => {
                 let mut tx = connection.begin().await?;
