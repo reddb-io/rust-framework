@@ -28,6 +28,8 @@ pub(crate) enum DriverOptions {
     MySql { options: MySqlOptions, mariadb: bool },
     #[cfg(feature = "database-sqlite")]
     Sqlite(SqliteOptions),
+    #[cfg(feature = "database-reddb")]
+    RedDb(super::reddb::RedDbOptions),
 }
 
 impl DriverOptions {
@@ -51,6 +53,11 @@ impl DriverOptions {
                 Some("mariadb") => Some(Driver::MariaDb),
                 #[cfg(feature = "database-sqlite")]
                 Some("sqlite") => Some(Driver::Sqlite),
+                #[cfg(feature = "database-reddb")]
+                Some(
+                    "red" | "reds" | "ws" | "wss" | "red+ws" | "red+wss" | "grpc" | "grpcs" | "http" | "https"
+                    | "memory" | "tmp" | "file" | "unix",
+                ) => Some(Driver::RedDb),
                 _ => None,
             },
             _ => None,
@@ -111,7 +118,13 @@ impl DriverOptions {
                 }
                 Ok(Self::Sqlite(options))
             }
+            #[cfg(feature = "database-reddb")]
+            Driver::RedDb => {
+                let Source::Url(uri) = source else { unreachable!() };
+                Ok(Self::RedDb(super::reddb::RedDbOptions::new(uri, base_path, host)?))
+            }
             #[cfg(not(all(
+                feature = "database-reddb",
                 feature = "database-postgres",
                 feature = "database-mysql",
                 feature = "database-sqlite"
@@ -130,6 +143,8 @@ impl DriverOptions {
             Self::MySql { mariadb: false, .. } => Driver::MySql,
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(_) => Driver::Sqlite,
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(_) => Driver::RedDb,
         }
     }
 
@@ -139,12 +154,13 @@ impl DriverOptions {
             (a, b),
             (Driver::Postgres, Driver::Postgres)
                 | (Driver::Sqlite, Driver::Sqlite)
+                | (Driver::RedDb, Driver::RedDb)
                 | (Driver::MySql | Driver::MariaDb, Driver::MySql | Driver::MariaDb)
         )
     }
 
     /// The server and user the connection logs in to, and its password, which a password provider
-    /// replaces. SQLite connections don't log in.
+    /// replaces. SQLite and RedDB connections don't log in here.
     pub(crate) fn login(&mut self) -> Option<(PasswordRequest, &mut Option<String>)> {
         #[cfg(any(feature = "database-postgres", feature = "database-mysql"))]
         let login = |host: &str, port: u16, socket: Option<&Path>, username: &str| match socket {
@@ -174,7 +190,24 @@ impl DriverOptions {
             )),
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(_) => None,
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(_) => None,
         }
+    }
+
+    pub(crate) fn is_embedded_reddb(&self) -> bool {
+        #[cfg(feature = "database-reddb")]
+        match self {
+            Self::RedDb(options) => options.is_embedded(),
+            #[cfg(any(
+                feature = "database-postgres",
+                feature = "database-mysql",
+                feature = "database-sqlite"
+            ))]
+            _ => false,
+        }
+        #[cfg(not(feature = "database-reddb"))]
+        false
     }
 
     /// The `host:port` or Unix socket path for error diagnostics (never includes credentials).
@@ -192,6 +225,8 @@ impl DriverOptions {
             }),
             #[cfg(feature = "database-sqlite")]
             Self::Sqlite(_) => None,
+            #[cfg(feature = "database-reddb")]
+            Self::RedDb(options) => options.endpoint_display(),
         }
     }
 }

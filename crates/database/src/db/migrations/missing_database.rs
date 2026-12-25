@@ -40,6 +40,8 @@ impl MissingDatabase {
 
         let resolved = DriverOptions::resolve(&source, Path::new(""), None)?;
         let (name, source) = match resolved {
+            #[cfg(feature = "database-reddb")]
+            DriverOptions::RedDb(_) => return Ok(None),
             #[cfg(feature = "database-postgres")]
             DriverOptions::Postgres(options) => {
                 let name = database_name(options.database.as_deref())?;
@@ -75,7 +77,7 @@ impl MissingDatabase {
             Driver::MySql | Driver::MariaDb => {
                 format!("CREATE DATABASE IF NOT EXISTS `{}`", self.name.replace('`', "``"))
             }
-            Driver::Sqlite => unreachable!("only PostgreSQL and MySQL databases are created"),
+            Driver::Sqlite | Driver::RedDb => unreachable!("only PostgreSQL and MySQL databases are created"),
         };
         let server = manager.connect(self.server)?;
         let created = server.query(AssertSqlSafe(sql)).statement().await.map(drop);

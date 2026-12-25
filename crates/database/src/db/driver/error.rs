@@ -212,6 +212,7 @@ impl DatabaseError {
                 matches!(server.mysql_errno, Some(1020 | 1205 | 1213))
             }
             Driver::Sqlite => matches!(server.kind, ErrorKind::Busy | ErrorKind::Locked),
+            Driver::RedDb => false,
         }
     }
 
@@ -221,7 +222,7 @@ impl DatabaseError {
             Driver::MySql | Driver::MariaDb => self
                 .as_server_error()
                 .is_some_and(|server| matches!(server.mysql_errno, Some(1020 | 1206 | 1213))),
-            Driver::Postgres | Driver::Sqlite => false,
+            Driver::Postgres | Driver::Sqlite | Driver::RedDb => false,
         }
     }
 
@@ -239,7 +240,7 @@ impl DatabaseError {
         match driver {
             Driver::Postgres => server.code.as_deref() == Some("3D000"),
             Driver::MySql | Driver::MariaDb => server.mysql_errno == Some(1049),
-            Driver::Sqlite => false,
+            Driver::Sqlite | Driver::RedDb => false,
         }
     }
 }
